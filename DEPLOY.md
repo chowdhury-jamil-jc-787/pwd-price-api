@@ -4,8 +4,8 @@ Keep your current GitHub repository, master branch, Render service, login, envir
 
 ## Before updating
 
-- Finish any work still open in the old interface. A new deploy replaces the server process.
-- If your existing site uses PostgreSQL, keep the same DATABASE_URL. All existing tables are reused. Leave the migration script alone.
+- Download any unfinished browser-only estimates from the old site first. A new deploy replaces the server process.
+- If your existing site uses PostgreSQL, keep the same DATABASE_URL. RateDesk creates its projects table and index automatically. The existing database user needs permission to create tables in the ratedesk schema. Leave the migration script alone.
 - If your existing website reports **Temporary rates**, its SQLite edits can disappear on redeployment. Save any custom prices first. The bundled 1,926 rates return when a fresh database initializes with the default LOAD_CATALOG setting.
 - Keep the working Git folder and its hidden .git directory. Back up any local changes and keep .env and instance/ private.
 
@@ -35,7 +35,7 @@ git diff --cached --name-only
 Confirm the branch is master and review the staged filenames. Stop if the list contains a real .env, private data or unrelated local changes. Then run the following.
 
 ```bat
-git commit -m "Replace workbook upload screen with regional rate search and estimation"
+git commit -m "Add saved projects and single-region Excel estimates"
 git push origin master
 ```
 
@@ -47,10 +47,11 @@ If GitHub rejects a workflow file, sign in with a Git credential that can update
 
 A successful Actions request means Render accepted a deployment. Check Render's Events and logs until the commit is live. Open the same URL and refresh with Ctrl+F5 if necessary. Use your existing username and password.
 
+- Select **Create project → Dhaka**. Enter a name, keep the default revised schedule, and click **Create & continue**.
 - Search `1.1.1.2`, click Add and enter 10.
 - Search `6.1.1.1`, click Add and enter 5.
-- With the unchanged starter rates the totals are BDT 18,475 for Dhaka, 18,415 for Chattogram and 18,215 each for Rajshahi and Khulna.
-- Download Excel and compare all four Summary values. Use Settings to test live Gemini access if desired.
+- With unchanged starter rates the Dhaka total is BDT 18,475.00. Wait for **Saved** and reload. Use **View** from the dashboard to check the amounts.
+- Download Excel. Verify the single Dhaka rate column and grand total. Check the References sheet for the two official source links.
 
 Optional CMD check from this project folder using your actual URL.
 
@@ -73,3 +74,8 @@ Reference values only, if reviewing your existing service settings.
 | Instance | Free |
 
 [Render public repositories](https://render.com/docs/web-services) · [Deploy hooks](https://render.com/docs/deploy-hooks) · [Free service storage](https://render.com/docs/free)
+
+
+## Environment on the existing service
+
+Keep RATEDESK_PASSWORD, DATABASE_URL and any GEMINI_API_KEY_1 through GEMINI_API_KEY_5 values unchanged. The user name is ratedesk. The password must be a printable ASCII value of at least 24 characters. Keep secrets out of your public repository. Set DATABASE_URL to the persistent PostgreSQL connection URL with TLS before saving real projects. In temporary mode a redeploy can erase projects and custom rates. No additional service is required if PostgreSQL is already configured. Render supplies PORT. The existing optional GEMINI_MODEL, GEMINI_BATCH_SIZE, GEMINI_MIN_INTERVAL, LOAD_CATALOG and EXTRA_HOSTS settings still apply.

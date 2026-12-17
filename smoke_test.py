@@ -66,6 +66,8 @@ def check(base, password, workbook=None, probe=False):
     headers.update({"X-RateDesk": token[1], "X-Workspace": secrets.token_hex(16)})
     info = call("/api/config")
     print("Rates", info["stats"]["total"], "| Gemini keys configured", info["keys"])
+    projects = call("/api/projects")
+    print("Projects OK. First page size", len(projects["items"]))
     matches = call("/api/search?q=6.1.1.1&edition=revised")["items"]
     item = next((x for x in matches if x["code"] == "6.1.1.1"), None)
     print("6.1.1.1 rates", item["rates"] if item else "absent from this library")

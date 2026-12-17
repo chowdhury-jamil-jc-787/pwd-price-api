@@ -1,27 +1,37 @@
-# RateDesk • Regional cost estimator
+# RateDesk · Project estimates
 
-This update goes into the current RateDesk repository and uses your existing Render service. [See the in-place update steps](DEPLOY.md). It keeps the same server, API authentication, price database, Gemini keys and 1,926-entry starter catalog. There is no schema migration.
+Use the same Render service and GitHub repository. Follow [DEPLOY.md](DEPLOY.md) for the update. Keep your existing PostgreSQL DATABASE_URL for persistent projects and pricing. On startup RateDesk adds a projects table and an index automatically. Existing prices, approved matches, and the 1,926-entry starter catalog are preserved.
 
-## Price a bill of quantities
+## Workflow
 
-1. Open **Estimate** and check the PWD schedule edition. The default is 2022 E/M, second revision.
-2. Type a code, name or specification. For example, search for `1.1.1.2`, `LED light` or `15 W pendant`. Search results include all four regional rates. Click the item name for the full scope, unit and official PDF page.
-3. Select **Add** and enter the quantity. Each distinct PWD entry appears once. Select **Added** to return to its quantity. The table shows the unit rate and line amount for Dhaka, Chattogram, Rajshahi and Khulna. The cards show separate totals in BDT. An invalid quantity blocks export until corrected.
-4. If no item matches, submit the search to request one specific PWD item from Gemini. **Search PDFs** also lets you explicitly request an online match. Compare any proposed entry against its source and verify its four rates before adding it. Settings shows whether your keys are configured. A missing code, multiple plausible matches, an inaccessible PDF or a quota limit may require a more specific search or manual entry in **Rate library**.
-5. Choose **Download Excel**. The Estimate sheet contains quantities, all regional prices, formulas and totals. Summary compares all four regions. References contains the specification, chapter and PDF links. The website requires no spreadsheet upload.
+1. Open **Projects → Create project**. Choose Dhaka, Chattogram, Rajshahi or Khulna, then enter a project name, schedule edition and optional description. Click **Create & continue**.
+2. Search by PWD code, name or specification. Try `1.1.1.2` or `LED light`. Click the item name for its specification and official PDF page.
+3. Choose **Add** and enter a positive quantity. Each PWD record can appear once in the project. Select **Added** to jump back to the quantity. Each line amount is rounded half up to two decimals before summation. Quantities support eight whole digits and six decimals. The limit is 3,000 items per project.
+4. Wait for **Saved**. The project stores item details and original regional prices so edits to the rate library leave earlier estimates intact. To refresh one item, remove it, wait for **Saved**, then search and add it again.
+5. **Download Excel** creates the file in memory. The Estimate sheet has only the selected region’s unit rates, quantity formulas and total. References includes specifications, chapter numbers and PDF links. No Excel upload is needed.
+6. Return to **All projects** to search by name, description or region. The actions are View, Edit, Download Excel and Delete. View opens a read-only estimate. Edit opens the estimator. Use **Project details** to change the name, description or region. Changing region recalculates existing lines from saved prices. Schedule changes require an empty project. Clearing a bill keeps the project. Confirming project deletion removes the whole estimate.
 
-The current draft stays in this tab's session storage. Refreshing retrieves current library rates for its saved IDs. Clear removes the draft. Save an Excel copy before closing the tab or changing schedule editions. No estimate history is written to the server. The web app checks prices again before export. If a colleague changed a rate, refresh and inspect the totals first.
+## Data and access
 
-## Pricing and privacy
+- All operators using the same deployment share projects, prices and the login. A version check prevents stale tabs from overwriting another edit. If a conflict appears, copy any unsaved changes before reopening the saved revision.
+- The project screen and Excel use one region. The rate library and its verification form retain all four regional values. The original API is available for existing integrations. See [API.md](API.md).
+- The search box checks saved rates first. When configured, submitting a search with no matches or choosing **Search PDFs** requests a Gemini lookup. Only send public search terms. Verify suggested rates and units against the official PWD document before approving. Missing PDF data or quota limits can require manual entry.
+- Local SQLite stores data in `instance/rates.sqlite3`. Back up the file with the server stopped. On Render use the existing PostgreSQL database. Without DATABASE_URL, local projects and rate changes can disappear. The original migrate_rates.py tool transfers only a legacy rate library to an empty database. It does not transfer projects and is unnecessary for an in-place update.
+- Old browser-only estimation drafts were never stored in the database. Download them before deploying the new version.
 
-All prices are in BDT. A quantity may contain up to eight whole digits and six decimal places and must be positive. Each regional amount is rounded half up to two decimals before summation. The new estimator supports up to 3,000 distinct entries. All regions remain visible together.
+## Windows and development
 
-The server holds the catalog, manual entries, pending suggestions and approved rates. It uses the original database tables for keyed matches. The website sends search text to RateDesk. Explicit requests for missing prices send the query to Gemini together with public schedule context. Do not enter private details. AI responses can contain errors. Verify prices, editions, exclusions and units against the official schedule before submitting a tender. The app creates the download in RAM.
+Double-click `Start_RateDesk.bat` or use CMD with Python 3.12 installed.
 
-## Maintenance
+```bat
+py -3.12 -m venv .venv
+.venv\Scripts\activate
+python -m pip install -r requirements.txt
+if not exist .env copy .env.example .env
+python app.py
+```
 
-- The new estimator endpoints are in `ratedesk/estimator.py`. See [API.md](API.md).
-- The original `ratedesk/gemini.py`, `ratedesk/postgres.py`, `ratedesk/hosting.py` and `ratedesk/jobs.py` remain in place. The original file-based API is retained for compatibility with existing clients.
-- Local Windows use is unchanged. Double-click `Start_RateDesk.bat` or run your existing Python environment and `python app.py`. Keep your local .env private.
-- Run the unit tests with `python -m unittest discover -s tests -v` in the local project environment. They use private test databases and simulated Gemini calls.
-- [PWD schedule directory](https://ss.pwd.gov.bd/sor) · [Second-revised E/M PDF](https://ss.pwd.gov.bd/document/sor/Pwd_Schedule_Of_Rates_EM_2nd_revised.pdf) · [Gemini quota](https://aistudio.google.com/rate-limit)
+Run `python -m unittest discover -s tests -v` in the same environment. Tests use isolated databases and simulated Gemini responses. Hosted authentication is required by the Gunicorn entry point.
+
+[Official PWD schedules](https://ss.pwd.gov.bd/sor) · [Second-revised E/M PDF](https://ss.pwd.gov.bd/document/sor/Pwd_Schedule_Of_Rates_EM_2nd_revised.pdf)
+

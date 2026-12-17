@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 from flask import Flask, Response, abort, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
-from ratedesk import excel, estimator
+from ratedesk import excel, estimator, projects
 from ratedesk.gemini import Gemini, LookupFailure
 from ratedesk.hosting import access_control, storage
 from ratedesk.jobs import Jobs
@@ -57,7 +57,9 @@ def create_app(path=None, ai=None, seed=None, *, hosted=False):
 
     def body():
         if not request.is_json or (request.content_length or 0) > (
-            1024000 if request.path.startswith("/api/estimate") else 256000
+            1024000
+            if request.path.startswith(("/api/estimate", "/api/projects/"))
+            else 256000
         ):
             abort(400)
         obj = request.get_json()
@@ -236,6 +238,7 @@ def create_app(path=None, ai=None, seed=None, *, hosted=False):
             return download(excel.export(rows, j.edition, j.zone), "RateDesk_BOQ")
 
     estimator.install(app, db, ai, body, download, workbook_slots)
+    projects.install(app, db, body, download, workbook_slots)
     return app
 
 

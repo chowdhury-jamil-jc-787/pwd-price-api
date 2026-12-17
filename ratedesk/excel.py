@@ -676,3 +676,80 @@ def estimate_report(data):
         )
     wb.close()
     return output.getvalue()
+
+
+def project_book(p):
+    """Use just the project's regional projection, including saved PDF references."""
+    wb, stream, f = _book()
+    zone = p["region"]
+    label = f"{zone}  •  PWD {EDITIONS[p['edition']]}  •  BDT"
+    title = p["name"]
+    ws = table(
+        wb,
+        f,
+        "Estimate",
+        title,
+        label,
+        [
+            "PWD code",
+            "Description",
+            "Unit",
+            "Quantity",
+            f"{zone} rate (BDT)",
+            "Amount (BDT)",
+        ],
+        [19, 57, 14, 16, 22, 23],
+    )
+    specs = table(
+        wb,
+        f,
+        "References",
+        title,
+        label + ("  •  " + p["description"] if p["description"] else ""),
+        ["PWD code", "Description", "Specification / scope", "Section", "PDF page"],
+        [19, 45, 58, 14, 15],
+    )
+    for sheet in [ws, specs]:
+        sheet.set_row(0, 50 if len(title) > 65 else 34)
+    specs.set_row(1, 30 + 15 * (len(p["description"]) // 90))
+    for i, line in enumerate(p["items"], 4):
+        r = line["rate"]
+        n = i + 1
+        for sheet, width in [(ws, 51), (specs, 39)]:
+            sheet.write_string(i, 0, r["code"], f["text"])
+            sheet.write_string(i, 1, r["description"], f["text"])
+            height = max(
+                len(textwrap.wrap(r["description"], width)),
+                len(textwrap.wrap(r["context"] or "", 50)) if sheet == specs else 1,
+            )
+            sheet.set_row(i, min(400, max(32, 16 * height + 10)))
+        ws.write_string(i, 2, r["unit"], f["text"])
+        ws.write_number(i, 3, float(line["qty"]), f["text"])
+        ws.write_number(i, 4, r["price"], f["price"])
+        ws.write_formula(i, 5, f"=ROUND(D{n}*E{n},2)", f["cost"], float(line["amount"]))
+        specs.write_string(i, 2, r["context"] or "—", f["text"])
+        specs.write_string(i, 3, str(r["section"]), f["text"])
+        specs.write_url(i, 4, r["url"], f["link"], "Page " + str(r["page"]))
+    end = 4 + len(p["items"])
+    ws.set_row(end, 30)
+    ws.merge_range(end, 0, end, 4, zone + " grand total (BDT)", f["head"])
+    if end > 4:
+        ws.write_formula(
+            end, 5, f"=ROUND(SUM(F5:F{end}),2)", f["cost"], float(p["total"])
+        )
+        ws.data_validation(
+            4,
+            3,
+            end - 1,
+            3,
+            {
+                "validate": "decimal",
+                "criteria": "between",
+                "minimum": 0.000001,
+                "maximum": 99999999.999999,
+            },
+        )
+    else:
+        ws.write_number(end, 5, 0, f["cost"])
+    wb.close()
+    return stream.getvalue()

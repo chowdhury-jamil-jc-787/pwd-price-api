@@ -6,25 +6,26 @@
     <meta name="ratedesk" content="{{token}}" />
     <title>RateDesk · Regional cost estimator</title>
     <link rel="icon" href="/static/logo.svg" />
-    <link rel="stylesheet" href="/static/style.css?v=estimate2" />
-    <script type="module" src="/static/app.js?v=estimate2"></script>
+    <link rel="stylesheet" href="/static/style.css?v=projects1" />
+    <link rel="stylesheet" href="/static/projects.css?v=projects1" />
+    <script type="module" src="/static/app.js?v=projects1"></script>
   </head>
   <body>
     <header class="top">
       <div class="wrap bar">
-        <a href="#estimate" class="brand"
+        <a href="#projects" class="brand"
           ><img src="/static/logo.svg" alt="" width="36" height="36" />RateDesk</a
         >
         <nav aria-label="Main navigation">
-          <a href="#estimate" id="nav-estimate"
-            ><i data-icon="file-spreadsheet"></i><span id="nav-title">Estimate</span></a
+          <a href="#projects" id="nav-projects"
+            ><i data-icon="folder-open"></i><span id="nav-title">Projects</span></a
           >
           <a href="#library" id="nav-library"><i data-icon="library-big"></i>Rate library</a>
           <a href="#settings" id="nav-settings"><i data-icon="settings"></i>Settings</a>
         </nav>
         <div class="end">
           <span class="pill soft" id="health"
-            ><span class="dot"></span>{{ ("PostgreSQL" if backend == "postgres" else "Temporary rates") if
+            ><span class="dot"></span>{{ ("PostgreSQL" if backend == "postgres" else "Temporary storage") if
             hosted else "Local workspace" }}</span
           >
           <button class="icon" type="button" data-act="help" aria-label="Help" title="Help">

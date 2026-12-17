@@ -14,8 +14,23 @@ The hosted interface is meant for a trusted operator or small trusted team. All 
 
 1. Call `GET /api/health` without credentials to check the worker. This does not consume Gemini or database quota.
 2. On Render send HTTP Basic authentication with user `ratedesk` and your generated password on every other request. Use HTTPS. Load `GET /` and read the content of `<meta name="ratedesk">`. The local loopback launcher skips HTTP Basic.
-3. Send this token as `X-RateDesk` with a fresh 32-character lowercase hexadecimal `X-Workspace` ID on every subsequent API request. Reuse that ID for the entire estimate. The existing web client manages both headers. A new worker requires a new token and upload. Do not disclose or log these headers.
+3. Send this token as `X-RateDesk` with a fresh 32-character lowercase hexadecimal `X-Workspace` ID on every subsequent API request. Reuse that ID for the entire estimate. The existing web client manages both headers. After a restart reload the page for a new token. Saved projects remain in the configured database. Legacy uploaded jobs need a fresh upload. Do not disclose or log these headers.
 4. For uploads, send workbook bytes directly as `application/octet-stream`. For JSON operations, set `Content-Type: application/json`. For an executable example see [smoke_test.py](smoke_test.py).
+
+## Shared projects
+
+All routes use the same authentication and headers as the library. Project IDs are opaque. Every write after creation needs the integer version returned by the latest read or save. Each successful edit returns an updated project summary. Handle 409 by reviewing a fresh copy before reapplying a change.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/projects` | Recent projects, 20 per page. Optional q and cursor. URL-encode the returned next cursor. Null ends the list. |
+| POST | `/api/projects` | Create with name, region, edition and optional description. Returns 201 and project summary. |
+| GET | `/api/projects/<id>` | Summary plus items with qty, amount, and rate containing only the selected price. |
+| PUT | `/api/projects/<id>` | Send version with either the full ordered items array or the complete creation fields to update details. |
+| DELETE | `/api/projects/<id>` | Send version to delete that project. |
+| GET | `/api/projects/<id>/export` | Single-region XLSX. Optional version query parameter rejects outdated requests. |
+
+The metadata fields are name (1–120 characters), description (up to 500), region (Dhaka, Chattogram, Rajshahi or Khulna) and edition (revised or original). A project can contain up to 3,000 distinct verified or catalog items from the same edition. Each submitted item requires id, qty and updated from the saved line or search result. New lines are priced from the database. Existing lines retain the original rate snapshot. An empty array clears the estimate. Server totals are decimal strings in BDT. Metadata changes preserve the schedule while lines exist.
 
 ## Search estimator
 
@@ -35,7 +50,7 @@ Example price request using one current catalog ID.
 {"edition":"revised","items":[{"id":1,"qty":"2.5"}]}
 ```
 
-The estimator does not accept client-supplied prices or overwrite database rates. Export uses the existing authenticated request headers and returns a binary attachment. The new browser flow uses these search and estimate endpoints. Legacy endpoints below remain for existing API clients.
+The estimator does not accept client-supplied prices or overwrite database rates. Export uses the existing authenticated request headers and returns a binary attachment. The projects UI uses the search endpoints and the project routes above. The two /api/estimate endpoints preserve the original four-region API. Legacy endpoints below remain for existing API clients.
 
 ## Original route inventory
 

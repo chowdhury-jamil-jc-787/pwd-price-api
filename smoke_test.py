@@ -66,13 +66,21 @@ def check(base, password, workbook=None, probe=False):
     headers.update({"X-RateDesk": token[1], "X-Workspace": secrets.token_hex(16)})
     info = call("/api/config")
     print("Rates", info["stats"]["total"], "| Gemini keys configured", info["keys"])
-    matches = call("/api/rates?q=6.1.1.1&edition=revised")["items"]
+    matches = call("/api/search?q=6.1.1.1&edition=revised")["items"]
     item = next((x for x in matches if x["code"] == "6.1.1.1"), None)
     print("6.1.1.1 rates", item["rates"] if item else "absent from this library")
-    with ZipFile(io.BytesIO(call("/api/template", raw=True))) as book:
-        if "xl/workbook.xml" not in book.namelist():
-            raise ValueError("Invalid Excel template.")
-    print("Template OK")
+    if item and item["state"] != "pending":
+        estimate = {
+            "edition": "revised",
+            "items": [{"id": item["id"], "qty": "2", "updated": item["updated"]}],
+        }
+        print("Regional totals", call("/api/estimate", estimate)["totals"])
+        with ZipFile(
+            io.BytesIO(call("/api/estimate/export", estimate, raw=True))
+        ) as book:
+            if book.testzip() or "xl/worksheets/sheet3.xml" not in book.namelist():
+                raise ValueError("Invalid estimate.")
+        print("Estimate export OK")
     if probe:
         print(call("/api/probe", {})["message"])
     if workbook:

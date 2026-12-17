@@ -568,3 +568,111 @@ def export(rows, ed, zone):
         )
     wb.close()
     return b.getvalue()
+
+
+def estimate_report(data):
+    """Write a new all-region BOQ with cached line results and live Excel formulas."""
+    from xlsxwriter.utility import xl_col_to_name
+
+    wb, output, f = _book()
+    edition = EDITIONS[data["edition"]]
+    head = [label for zone in ZONES for label in (zone + " rate", zone + " amount")]
+    sheet = table(
+        wb,
+        f,
+        "Estimate",
+        "Regional cost estimate   /   " + edition,
+        "Amounts in BDT. Change the quantity or a unit rate to recalculate the four regional totals.",
+        ["PWD code", "Item description", "Unit", "Quantity", *head],
+        [18, 49, 12, 15, *([17, 20] * 4)],
+        2,
+    )
+    summary = table(
+        wb,
+        f,
+        "Summary",
+        "Regional totals   /   " + edition,
+        "Each region is a separate estimate for the same bill of quantities.",
+        ["Region", "Items", "Grand total (BDT)"],
+        [24, 15, 28],
+    )
+    refs = table(
+        wb,
+        f,
+        "References",
+        "PWD schedule references   /   " + edition,
+        "Check the linked source and scope before using these prices in a tender.",
+        [
+            "PWD code",
+            "Item description",
+            "Specification and scope",
+            "Unit",
+            "Chapter",
+            "PDF page",
+            "Source",
+            "Status",
+        ],
+        [18, 50, 68, 14, 13, 12, 20, 15],
+    )
+    qty_format = wb.add_format(
+        {
+            "num_format": "General",
+            "border": 1,
+            "border_color": "#D7E3E6",
+            "bg_color": "#FFF7E7",
+            "align": "center",
+            "valign": "vcenter",
+            "font_color": "#714B0F",
+        }
+    )
+    for idx, record in enumerate(data["items"], 4):
+        r = record["rate"]
+        height = max(36, min(400, 17 * (len(textwrap.wrap(r["description"], 44)) + 1)))
+        sheet.set_row(idx, height)
+        refs.set_row(
+            idx, max(height, min(400, 17 * (len(textwrap.wrap(r["context"], 60)) + 1)))
+        )
+        for col, k in enumerate(("code", "description", "unit")):
+            sheet.write_string(idx, col, r[k], f["item" if col == 1 else "text"])
+        sheet.write_number(idx, 3, float(record["qty"]), qty_format)
+        for j, price in enumerate(r["rates"]):
+            col = 4 + 2 * j
+            sheet.write_number(idx, col, price, f["price"])
+            sheet.write_formula(
+                idx,
+                col + 1,
+                f"=ROUND($D{idx + 1}*{xl_col_to_name(col)}{idx + 1},2)",
+                f["cost"],
+                float(record["amounts"][j]),
+            )
+        for col, k in enumerate(
+            ("code", "description", "context", "unit", "section", "page")
+        ):
+            refs.write(idx, col, r[k], f["item" if col in (1, 2) else "text"])
+        refs.write_url(idx, 6, r["url"], f["link"], "Open PWD PDF")
+        refs.write_string(idx, 7, r["state"].capitalize(), f["ok"])
+    count = len(data["items"])
+    end = count + 4
+    sheet.autofilter(3, 0, end - 1, 11)
+    refs.autofilter(3, 0, end - 1, 7)
+    sheet.data_validation(
+        4, 3, end - 1, 3, {"validate": "decimal", "criteria": ">", "value": 0}
+    )
+    sheet.set_row(end, 32)
+    sheet.merge_range(end, 0, end, 3, "Grand total (BDT)", f["head"])
+    for j, zone in enumerate(ZONES):
+        col = 5 + 2 * j
+        letter = xl_col_to_name(col)
+        amount = float(data["totals"][j])
+        sheet.write_string(end, col - 1, zone, f["head"])
+        sheet.write_formula(
+            end, col, f"=ROUND(SUM({letter}5:{letter}{end}),2)", f["cost"], amount
+        )
+        summary.set_row(4 + j, 32)
+        summary.write_string(4 + j, 0, zone, f["text"])
+        summary.write_number(4 + j, 1, count, f["text"])
+        summary.write_formula(
+            4 + j, 2, f"=Estimate!{letter}{end + 1}", f["cost"], amount
+        )
+    wb.close()
+    return output.getvalue()

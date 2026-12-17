@@ -324,7 +324,7 @@ class Library:
     def insert(self, db, fields):
         return db.execute(self.insert_sql, fields).lastrowid
 
-    def save(self, d, key=None, proposed_for=None):
+    def save(self, d, key=None, proposed_for=None, *, remember=None):
         ed, s, c, desc, u, p, *prices = validate(d)
         state = "pending" if proposed_for is not None else "approved"
         stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")
@@ -362,6 +362,8 @@ class Library:
                 ) from None
             if proposed_for is not None:
                 self.link(db, ed, proposed_for, key)
+            if remember and (not remember["code"] or norm(remember["code"]) == norm(c)):
+                self.link(db, ed, remember, key)
             return public(
                 db.execute("SELECT * FROM rates WHERE id=?", (key,)).fetchone()
             )

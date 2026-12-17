@@ -62,20 +62,14 @@ const miniRate = (r) =>
 const iconize = () => $$('[data-icon]').forEach((el) => (el.outerHTML = ic(el.dataset.icon)));
 iconize();
 let config,
-  job,
-  sheets = [],
-  activeFile = '',
-  page = '',
-  generation = 0,
-  watch,
   feed,
-  subfeed,
   noticeTimer,
-  selectedRow,
   selectedRate,
-  mappingRequest = 0;
-const filters = { library: {}, estimate: {} };
-const defaults = { edition: 'revised', zone: 'all', online: true };
+  generation = 0,
+  page,
+  searchFeed,
+  editorFromSearch = false;
+const filters = { library: {} };
 function toast(message, bad = false) {
   clearTimeout(noticeTimer);
   if (dialog.open) dialog.append(notice);
@@ -106,16 +100,6 @@ async function api(path, body, method, signal) {
   }
   return res.headers.get('content-type').includes('json') ? res.json() : res.blob();
 }
-async function download(path, name) {
-  const blob = await api(path),
-    a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name + '.xlsx';
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 20000);
-}
 async function task(el, fn) {
   if (el?.disabled) return;
   if (el) {
@@ -139,8 +123,6 @@ async function task(el, fn) {
 }
 function modal(title, body, foot = '', wide = false) {
   document.body.append(notice);
-  subfeed?.destroy();
-  subfeed = null;
   dialog.className = wide ? 'wide' : '';
   dialog.innerHTML = `<div class="modalhead"><h2 id="dialog-title">${esc(title)}</h2>${btn('close', '', 'x', 'icon', 'aria-label="Close"')}</div><div class="dialogbody">${body}</div>${foot ? `<div class="modalfoot">${foot}</div>` : ''}`;
   if (!dialog.open) dialog.showModal();
@@ -148,219 +130,15 @@ function modal(title, body, foot = '', wide = false) {
 }
 function closeDialog() {
   document.body.append(notice);
-  subfeed?.destroy();
-  subfeed = null;
   dialog.close();
   dialog.replaceChildren();
 }
 dialog.addEventListener('click', (e) => {
   if (e.target === dialog) {
     let r = dialog.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
-      closeDialog();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog();
   }
 });
-dialog.addEventListener('cancel', () => subfeed?.destroy());
-function help() {
-  modal(
-    'How to price a workbook',
-    `<div class="guide">
- <h3>1. Choose your BOQ</h3><p>Upload an Excel file with a quantity and an item description or PWD code. Choose the correct header row and check your columns. Only visible sheets you select will be processed. Map PWD code only for schedule identifiers, never ordinary serial numbers.</p>
- <h3>2. Select a schedule</h3><p>Choose the edition required by your tender. The starter catalog covers selected second-revised E/M items. Original 2022 chapters are available by online lookup.</p>
- <h3>3. Verify the rates</h3><p>RateDesk checks your library first. Gemini can read the selected public PDF for missing prices. Verify the complete scope, unit and four rates before approving suggestions. Use the chapter selector to refine an online lookup.</p>
- <h3>4. Export and clear</h3><p>Download the new workbook with priced lines, a summary, references and review rows. Missing rates remain blank. Clear the estimate to release its contents from server memory.</p>
- <div class="alert">Keep confidential details out of descriptions sent to the free Gemini service. Disable online lookup to use only the rate library.</div></div>`,
-    btn('close', 'Got it', 'check', 'primary'),
-  );
-}
-async function route() {
-  const token = ++generation;
-  mappingRequest++;
-  clearTimeout(watch);
-  feed?.destroy();
-  feed = null;
-  closeDialog();
-  page = location.hash === '#library' ? 'library' : location.hash === '#settings' ? 'settings' : 'estimate';
-  for (const a of $$('nav a')) a.classList.toggle('active', a.id === 'nav-' + page);
-  window.scrollTo(0, 0);
-  try {
-    const data = await api('config');
-    if (token !== generation) return;
-    selectedRow = selectedRate = null;
-    config = data;
-    job = data.job;
-    $('#nav-title').textContent = job ? 'Estimate' : 'New estimate';
-    if (page === 'settings') settings();
-    else if (page === 'library') library();
-    else if (job && job.state !== 'mapping') report();
-    else {
-      if (job) {
-        sheets = (await api('mapping')).sheets;
-        if (token !== generation) return;
-        initMapping();
-      } else {
-        sheets = [];
-        activeFile = '';
-      }
-      home();
-    }
-  } catch (e) {
-    main.innerHTML = empty(
-      'wifi-off',
-      'Unable to load this workspace',
-      e.message,
-      btn('reload', 'Retry', 'refresh-cw'),
-    );
-  }
-}
-function home() {
-  const ready = !!sheets.length;
-  main.innerHTML =
-    head(
-      'New estimate',
-      'Price your bill of quantities using Bangladesh PWD rates.',
-      btn('template', 'Excel template', 'download'),
-    ) +
-    `<div class="workspace"><section class="card files">${smallTitle('file-spreadsheet', 'BOQ workbook')}
- <input id="file" type="file" accept=".xlsx,.xls" hidden>
- ${
-   ready
-     ? `<div class="fileline">${ic('file-check-2')}<div><strong>${esc(activeFile || 'Workbook in memory')}</strong><small>${sheets.length} visible worksheet${sheets.length === 1 ? '' : 's'}</small></div>${btn('clear', '', 'x', 'icon', 'aria-label="Remove workbook"')}</div>
- <div id="mapping"></div>`
-     : `<div id="drop" class="drop">
- <img src="/static/upload.svg" alt="" width="176" height="124"><h3>Drop your Excel file here</h3><p>.xlsx or .xls &nbsp;·&nbsp; Up to 10 MB</p>
- ${btn('browse', 'Browse files', 'folder-open', 'primary')}</div>`
- }
- <div class="private">${ic('shield-check')}<span>RateDesk processes workbooks in server memory.</span></div>
- </section>
- <section class="card preferences">${smallTitle('sliders-horizontal', 'Pricing options')}
- ${field('PWD schedule', select('edition', editionOptions(defaults.edition)))}
- ${field('Rate region', select('zone', option('all', 'All four regions', defaults.zone) + sizes.map((z) => option(z, z, defaults.zone)).join('')))}
- <div class="switchrow"><div><strong>${ic('sparkles')}Gemini lookup</strong><p>${config.keys ? 'Look up missing rates in PWD PDFs. Only send non-confidential item details.' : `Add a key in <a href="#settings">Settings</a> for missing rates.`}</p></div>
- <label class="switch"><input id="online" type="checkbox" aria-label="Gemini lookup" ${config.keys ? (defaults.online ? 'checked' : '') : 'disabled'}><span></span></label></div>
- ${btn('start', `Start pricing ${ic('arrow-right')}`, '', 'primary full', ready ? 'id="start"' : 'id="start" disabled')}</section></div>
- <div class="librarystrip"><div class="cube">${ic('database')}</div><div><h3>${count(config.stats.total - config.stats.pending)} saved rates</h3><p>${temporary ? 'Temporary SQLite storage. New rates can be lost on sleep, restart or deployment.' : 'RateDesk checks the library before using Gemini.'}</p></div><a href="#library">View library ${ic('arrow-right')}</a></div>`;
-  $('#file').onchange = (e) => {
-    if (e.target.files.length) upload(e.target.files[0]);
-  };
-  const drop = $('#drop');
-  if (drop) {
-    drop.ondragover = (e) => {
-      e.preventDefault();
-      drop.classList.add('over');
-    };
-    drop.ondragleave = () => drop.classList.remove('over');
-    drop.ondrop = (e) => {
-      e.preventDefault();
-      drop.classList.remove('over');
-      if (e.dataTransfer.files.length) upload(e.dataTransfer.files[0]);
-    };
-  } else showMapping();
-  for (const key of ['zone', 'edition', 'online'])
-    $('#' + key).onchange = (e) => (defaults[key] = key === 'online' ? e.target.checked : e.target.value);
-}
-function initMapping() {
-  sheets.forEach((s) => (s.enabled = ('description' in s.map || 'code' in s.map) && 'qty' in s.map));
-  if (!sheets.some((s) => s.enabled)) sheets[0].enabled = true;
-}
-async function upload(file) {
-  const ext = file.name.split('.').pop().toLowerCase();
-  if (!['xlsx', 'xls'].includes(ext) || file.size > 10485760 || !file.size)
-    return toast('Choose a non-empty .xlsx or .xls file up to 10 MB.', true);
-  const area = $('#drop');
-  if (!area || area.dataset.busy) return;
-  area.dataset.busy = '1';
-  area.innerHTML = empty('loader-circle', 'Reading workbook', 'Detecting sheets and columns…');
-  const token = generation;
-  try {
-    const res = await api('inspect?format=' + ext, file);
-    if (token !== generation) return;
-    activeFile = file.name;
-    sheets = res.sheets;
-    initMapping();
-    home();
-  } catch (e) {
-    if (token === generation) {
-      home();
-      toast(e.message, true);
-    }
-  }
-}
-function letters(n) {
-  return n < 26 ? String.fromCharCode(65 + n) : letters(Math.floor(n / 26) - 1) + letters(n % 26);
-}
-function showMapping() {
-  const labels = {
-    description: 'Item description',
-    qty: 'Quantity',
-    unit: 'Unit',
-    code: 'PWD code',
-    spec: 'Specification',
-  };
-  $('#mapping').innerHTML = sheets
-    .map(
-      (
-        s,
-      ) => `<div class="sheet"><label class="check"><input type="checkbox" data-sheet="${s.id}" ${s.enabled ? 'checked' : ''}>${esc(s.name)}</label>
- ${
-   s.enabled
-     ? `<div class="mapgrid">${field('Header row', `<input type="number" min="1" max="${s.length}" value="${s.header + 1}" data-header="${s.id}">`)}${Object.entries(
-         labels,
-       )
-         .map(([k, label]) =>
-           field(
-             label,
-             `<select data-col="${k}" data-id="${s.id}">${option('', 'Select column', s.map[k])}${s.names.map((v, i) => option(i, letters(i) + (v ? ' · ' + v : ''), s.map[k])).join('')}</select>`,
-           ),
-         )
-         .join('')}</div>`
-     : ''
- }</div>`,
-    )
-    .join('');
-  $('#mapping').onchange = async (e) => {
-    const d = e.target.dataset;
-    if (d.sheet !== undefined) {
-      sheets[d.sheet].enabled = e.target.checked;
-      showMapping();
-    }
-    if (d.col) {
-      const m = sheets[d.id].map;
-      if (e.target.value === '') delete m[d.col];
-      else m[d.col] = +e.target.value;
-    }
-    if (d.header !== undefined) {
-      const n = ++mappingRequest;
-      $('#start').disabled = true;
-      try {
-        const s = await api(`mapping?sheet=${+d.header}&header=${Number(e.target.value) - 1}`);
-        if (n === mappingRequest && $('#mapping')) {
-          sheets[d.header] = { ...s, enabled: true };
-          showMapping();
-        }
-      } catch (err) {
-        if (n === mappingRequest && $('#mapping')) {
-          toast(err.message, true);
-          showMapping();
-        }
-      }
-    }
-  };
-  $('#start').disabled = !sheets.some((s) => s.enabled);
-}
-async function start() {
-  const cfg = sheets.filter((s) => s.enabled).map(({ id, header, map }) => ({ id, header, map }));
-  job = await api('start', {
-    sheets: cfg,
-    edition: $('#edition').value,
-    zone: $('#zone').value,
-    online: $('#online').checked,
-  });
-  sheets = [];
-  filters.estimate = {};
-  activeFile = '';
-  await route();
-}
 function settings() {
   main.innerHTML =
     head('Settings', 'Manage your Gemini connection and workspace.') +
@@ -372,12 +150,12 @@ function settings() {
  <div class="between wraprow">${portal('https://aistudio.google.com/apikey', 'Get API key')}${btn('probe', 'Test PDF lookup', 'activity', 'primary', config.keys ? '' : 'disabled')}</div>
  <div id="probe" aria-live="polite"></div></section>
  <section class="card">${smallTitle('shield-check', 'Data & privacy')}<div class="guide">
- <h3>In memory</h3><p>Workbook data stays in RAM. Clear it from the Estimate page, or let the inactive session expire after ${config.minutes} minutes. A server restart clears all open workbooks.</p>
+ <h3>Estimate draft</h3><p>The current estimate is kept in this browser tab. Download Excel before closing it. Only rate IDs, versions and quantities are saved in session storage.</p>
  <h3>${postgres ? 'PostgreSQL' : 'SQLite'} rate library</h3><p>Stores rate entries, review status and keyed hashes for remembered matches. ${temporary ? 'New rates and edits can disappear when Render sleeps, restarts or redeploys. Set DATABASE_URL for persistent storage.' : 'The library survives an application restart.'}</p>
- <h3>Online lookups</h3><p>Only item descriptions, specifications, PWD codes, units and official source links go to Gemini. Remove private details before enabling lookup.</p>
+ <h3>Online lookups</h3><p>PDF lookups send the search text and official schedule link to Gemini. Quantities stay out of the request. Remove private details before enabling lookup.</p>
  ${portal('https://aistudio.google.com/rate-limit', 'Check Gemini quota')}</div></section></div>`;
 }
-function setupFeed(root, params, kind = 'library', pick = false) {
+function setupFeed(root, params) {
   const target = $('.data', root),
     more = $('.more', root),
     stat = $('.total', root);
@@ -393,62 +171,39 @@ function setupFeed(root, params, kind = 'library', pick = false) {
     (entries) => {
       if (entries[0].isIntersecting) load();
     },
-    { root: pick ? $('.dialogbody') : null, rootMargin: '150px' },
+    { root: null, rootMargin: '150px' },
   );
   const skeleton = () => `<div class="rowskel">${'<div class="skeleton"></div>'.repeat(4)}</div>`;
   const errorHTML = (err) =>
     `<span>${esc(err.message)}</span><button type="button" class="compact retry">Retry</button>`;
   function rowHTML(r) {
-    const rates = kind === 'library' ? r : r.rate;
-    const actions = pick
-      ? btn('pick', 'Select', 'check', 'compact', 'data-id="' + r.id + '"')
-      : kind === 'library'
-        ? btn(
-            'view-rate',
-            r.state === 'pending' ? 'Verify' : 'View',
-            'eye',
-            'compact',
-            'data-id="' + r.id + '"',
-          )
-        : btn(
-            'view-item',
-            r.rate ? 'Details' : 'Review',
-            r.rate ? 'eye' : 'file-search',
-            'compact',
-            'data-id="' + r.id + '"',
-          );
-    const desc = kind === 'library' ? r.description : r.description || r.code || 'Unnamed row';
-    const code = kind === 'library' ? r.code : r.rate?.code || r.code || 'No code';
-    const meta =
-      kind === 'library'
-        ? config.editions[r.edition] + ' · ' + r.unit
-        : `${r.sheet} · Row ${r.row} · Qty ${r.qty ?? '—'} ${r.unit || r.rate?.unit || ''}`;
-    let cells = [
+    const cells = [
+      ['Item', itemLabel(r, 'view-rate', true)],
+      ...sizes.map((z, i) => [z, money(r.rates[i])]),
+      ['Status', badges(r.state)],
       [
-        'Item',
-        `<div class="desc"><strong>${esc(code)}</strong><span title="${esc(desc)}">${esc(desc)}</span><small>${esc(meta)}</small></div>`,
+        'Action',
+        btn(
+          'view-rate',
+          r.state === 'pending' ? 'Verify' : 'View',
+          'eye',
+          'compact',
+          'data-id="' + r.id + '"',
+        ),
       ],
     ];
-    sizes.forEach((z, i) => {
-      if (kind === 'library' || job.zone === 'all' || job.zone === z)
-        cells.push([z, rates ? money(rates.rates[i]) : '—']);
-    });
-    cells.push(
-      ['Status', badges(r.state) + (r.candidate ? '<small>Suggested rate</small>' : '')],
-      ['Action', actions],
-    );
     return (
-      '<tr>' + cells.map(([title, html]) => `<td data-label="${title}">${html}</td>`).join('') + '</tr>'
+      '<tr>' +
+      cells.map(([title, html]) => '<td data-label="' + title + '">' + html + '</td>').join('') +
+      '</tr>'
     );
   }
   function frame() {
-    const names = [
-      'Item',
-      ...sizes.filter((z) => kind === 'library' || job.zone === 'all' || job.zone === z),
-      'Status',
-      'Action',
-    ];
-    return `<table><thead><tr>${names.map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody></tbody></table>`;
+    return (
+      '<table><thead><tr>' +
+      ['Item', ...sizes, 'Status', 'Action'].map((n) => '<th>' + n + '</th>').join('') +
+      '</tr></thead><tbody></tbody></table>'
+    );
   }
   async function load() {
     if (finished || running) return;
@@ -460,7 +215,7 @@ function setupFeed(root, params, kind = 'library', pick = false) {
     more.innerHTML = cursor ? ic('loader-circle', 'spin') + ' Loading more…' : '';
     try {
       const res = await api(
-        (kind === 'library' ? 'rates?' : 'items?') + new URLSearchParams({ ...params, cursor }),
+        'rates?' + new URLSearchParams({ ...params, cursor }),
         undefined,
         undefined,
         ctrl.signal,
@@ -543,68 +298,12 @@ function library() {
  <span class="total"></span></div>${listBody}</section>`;
   feed = setupFeed($('.listing'), filters.library);
 }
-function report() {
-  feed?.destroy();
-  feed = null;
-  const busy = job.state !== 'done';
-  if (!busy && filters.estimate.state && !job.counts[filters.estimate.state]) filters.estimate.state = '';
-  const retryText = job.online ? 'Retry remaining' : 'Recheck library';
-  main.innerHTML =
-    head(
-      busy ? 'Pricing workbook' : 'Estimate results',
-      `${esc(config.editions[job.edition])} &nbsp; / &nbsp; ${esc(job.zone === 'all' ? 'All four regions' : job.zone)} &nbsp; / &nbsp; BDT`,
-      busy
-        ? btn('stop', 'Stop lookup', 'circle-stop')
-        : btn('ask-clear', 'Clear', 'trash-2') + btn('export', 'Download Excel', 'download', 'primary'),
-    ) +
-    `<div class="progress card" id="status"></div><section class="card listing" ${busy ? 'hidden' : ''}><div class="filters">${search('Find a BOQ item')}
- <select data-filter="state" aria-label="Match status"><option value="">All matches</option>${opts({ review: 'Review', library: 'Library', gemini: 'Gemini', approved: 'Approved' })}</select>
- <span class="total"></span>${job.counts.review ? btn('retry', retryText, 'refresh-cw', 'compact') : ''}</div>${listBody}</section>`;
-  renderStatus();
-  if (busy) poll();
-  else feed = setupFeed($('.listing'), filters.estimate, 'items');
-}
-function renderStatus() {
-  const busy = job.state !== 'done',
-    c = job.counts;
-  const pct = job.total ? Math.round((job.processed / job.total) * 100) : 0;
-  const wait =
-    job.state === 'waiting' ? ` Retry in ${Math.max(0, Math.ceil(job.until - Date.now() / 1000))}s.` : '';
-  $('#status').innerHTML =
-    `<div class="between"><h2>${ic(busy ? 'loader-circle' : 'circle-check', busy ? 'spin' : '')} ${busy ? esc(job.message) + wait : `${count(job.total - (c.review || 0))} of ${count(job.total)} items priced`}</h2><strong>${busy ? pct + '%' : count(job.calls) + ' AI ' + (job.calls === 1 ? 'batch' : 'batches')}</strong></div>
- ${busy ? `<div class="track"><div style="transform:scaleX(${pct / 100})"></div></div>` : ''}
- <div class="numbers"><span>${count(c.library)} library</span><span>${count(c.gemini)} Gemini</span><span>${count(c.approved)} approved</span><span>${count(c.review)} to review</span>${busy ? `<span>${count(c.queued)} remaining</span>` : ''}</div>
- ${!busy && job.message ? `<div class="alert">${esc(job.message)}</div>` : ''}
- ${!busy && c.review ? '<p class="para">Review suggestions before using them. Unpriced rows stay blank in Excel and are excluded from totals.</p>' : ''}`;
-}
-function poll() {
-  const token = generation;
-  watch = setTimeout(async () => {
-    try {
-      let result = await api('status');
-      if (token !== generation) return;
-      job = result;
-      if (job.state === 'done') report();
-      else {
-        renderStatus();
-        poll();
-      }
-    } catch (e) {
-      if (token === generation)
-        $('#status').innerHTML = empty(
-          'wifi-off',
-          'Could not refresh progress',
-          e.message,
-          btn('reload', 'Reconnect', 'refresh-cw'),
-        );
-    }
-  }, 900);
-}
 function rateInfo(r) {
   return `<div class="rateinfo"><div class="between"><strong>${esc(r.code)} · ${esc(r.unit)}</strong>${badges(r.state)}</div><p>${esc(r.description)}</p>${r.context ? `<p class="scope">${esc(r.context)}</p>` : ''}${miniRate(r)}
  <div class="between"><small>${esc(config.editions[r.edition])} · ${esc(r.section)}</small>${portal(r.url, 'PDF p. ' + r.page)}</div></div>`;
 }
 function viewRate(r) {
+  editorFromSearch = false;
   selectedRate = r;
   modal(
     'Schedule entry',
@@ -630,7 +329,8 @@ function rateForm(r) {
  ${inp('page', 'PDF page index', r.page, 'number', 'min="1"')}</div>
  <label class="check"><input type="checkbox" required>I checked these prices against the official PWD schedule.</label>
  </form>`,
-    btn('close', 'Cancel') + btn('save-rate', 'Save verified rate', 'check', 'primary'),
+    btn('close', 'Cancel') +
+      btn('save-rate', editorFromSearch ? 'Verify and add' : 'Save verified rate', 'check', 'primary'),
   );
   selectedRate = r;
   $('#rate-form').onsubmit = (e) => {
@@ -645,122 +345,624 @@ async function saveRate() {
   data.edition = data['edition-edit'];
   data.section = data['section-edit'];
   data.updated = selectedRate.updated;
-  await api(
+  if (editorFromSearch && selectedRate.state === 'pending') data.remember_search = query;
+  const saved = await api(
     'rates' + (selectedRate.id ? '/' + selectedRate.id : ''),
     data,
     selectedRate.id ? 'PUT' : 'POST',
   );
   closeDialog();
-  toast('Verified rate saved.');
-  await route();
+  if (editorFromSearch && page === 'estimate' && saved.edition === edition) {
+    searchFeed?.replace(saved);
+    addLine(saved);
+  } else {
+    toast('Verified rate saved.');
+    await route();
+  }
 }
-function inspectItem(r) {
-  selectedRow = r;
-  const rate = r.rate || r.candidate;
-  const summary = `<div class="rq"><small>${esc(r.sheet)} • Row ${r.row} • Quantity ${esc(r.qty ?? r.original_qty)} ${esc(r.unit)}</small><h3>${esc(r.code)} ${esc(r.description)}</h3><p>${esc(r.note)}</p></div>`;
-  const attempt =
-    !r.invalid && config.keys && job.online
-      ? `<div class="retrybar"><select id="retry-section" aria-label="Lookup chapter"><option value="">Auto-detect chapter</option>${sectionOptions()}</select>${btn('force', 'Refresh with Gemini', 'refresh-cw', 'compact')}</div>`
-      : '';
+
+// Drafts are tab-local. Prices and PDF links always come from the authenticated library.
+const draftKey = 'rdEstimatorV2';
+const lines = new Map();
+let edition = 'revised',
+  query = '',
+  lineObserver,
+  shown = 0,
+  restored = false;
+const maxRows = 3000;
+const payload = () => ({
+  edition,
+  items: Array.from(lines, ([id, { r, qty }]) => ({ id, qty, updated: r.updated })),
+});
+function remember() {
+  try {
+    sessionStorage.setItem(draftKey, JSON.stringify(payload()));
+  } catch {
+    toast('This tab could not save the draft. Export before refreshing.', true);
+  }
+}
+function valid(q) {
+  return /^[0-9]{1,8}(?:\.[0-9]{1,6})?$/.test(q) && Number(q) > 0;
+}
+function units(q) {
+  const [whole, fraction = ''] = q.split('.');
+  return BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, '0'));
+}
+function amount(rate, q) {
+  return (BigInt(Math.round(rate * 100)) * units(q) + 500000n) / 1000000n;
+}
+function cash(cents) {
+  return (cents / 100n).toLocaleString('en-US') + '.' + String(cents % 100n).padStart(2, '0');
+}
+function itemLabel(r, action, showEdition = false) {
+  return `<button type="button" data-id="${r.id}" data-act="${action}" class="item-label" title="View specification and source"><b>${esc(r.code)}</b><span>${esc(r.description)}</span>${showEdition ? `<small>${esc(config.editions[r.edition])} · ${esc(r.unit)}</small>` : ''}</button>`;
+}
+function help() {
   modal(
-    'Review BOQ item',
-    summary + (rate ? rateInfo(rate) : '') + attempt,
-    `${r.rate ? btn('unselect', 'Clear match', 'x', 'danger') : ''}${!r.invalid ? btn('pick-search', 'Search library', 'search') : ''}${r.candidate ? btn('confirm-rate', 'Review suggestion', 'check', 'primary') : ''}` ||
-      btn('close', 'Close'),
-    true,
+    'Build an estimate',
+    `<div class="guide">
+  <h3>Search your schedule</h3><p>Enter a PWD code, item name or specification. Click an item to see its scope and PDF page. All prices are in BDT.</p>
+  <h3>Add items and quantities</h3><p>Click Add, then enter the quantity. Each amount is rounded to two decimal places before the four totals are calculated. Click the item code to review its source.</p>
+  <h3>Find missing prices</h3><p>If no match appears, submit your search or select Search PDFs to ask Gemini. Compare every suggestion with the official source before approving. Keep private information out of search terms.</p>
+  <h3>Export</h3><p>Download Excel before closing this tab. Switching schedule editions starts a new estimate after confirmation.</p></div>`,
+    btn('close', 'Got it', 'check', 'primary'),
   );
 }
-function pickSearch() {
-  const r = selectedRow;
-  modal(
-    'Find a rate',
-    `<div class="rq"><small>Row ${r.row} • ${esc(config.editions[job.edition])}</small><h3>${esc(r.description || r.code)}</h3></div>
- <div class="picklist"><div class="filters">${search('Search the rate library')}<select data-filter="section" aria-label="Schedule chapter"><option value="">All chapters</option>${sectionOptions()}</select></div>${listBody}</div>`,
-    btn('back-item', 'Back', 'arrow-left'),
-    true,
-  );
-  subfeed = setupFeed($('.picklist'), { edition: job.edition, q: r.code || '' }, 'library', true);
-  $('.picklist input').focus();
+function resetDraft() {
+  sessionStorage.removeItem(draftKey);
+  lines.clear();
+  restored = true;
+  query = '';
+  route();
 }
-function confirmChoice(r) {
-  if (!r) {
-    toast('Rate unavailable. Reopen the item.', true);
+async function restore(ticket) {
+  const data = restored ? payload() : JSON.parse(sessionStorage.getItem(draftKey) || 'null');
+  if (!data?.items?.length) {
+    if (config.editions[data?.edition]) edition = data.edition;
+    restored = true;
     return;
   }
+  const safe = { edition: data.edition, items: data.items.map((v) => ({ ...v, qty: '1' })) };
+  const current = await api('estimate', safe);
+  if (ticket !== generation) return;
+  edition = data.edition;
+  lines.clear();
+  let changed = false;
+  current.items.forEach(({ rate: r }, i) => {
+    const old = data.items[i];
+    if (r.updated !== old.updated) changed = true;
+    lines.set(r.id, { r, qty: String(old.qty) });
+  });
+  restored = true;
+  remember();
+  if (changed) toast('Library rates were updated. Check the new totals before exporting.', true);
+}
+async function route() {
+  const ticket = ++generation;
+  feed?.destroy();
+  searchFeed?.destroy();
+  lineObserver?.disconnect();
+  feed = searchFeed = null;
+  closeDialog();
+  page = location.hash === '#settings' ? 'settings' : location.hash === '#library' ? 'library' : 'estimate';
+  for (const a of $$('nav a')) a.classList.toggle('active', a.id === 'nav-' + page);
+  main.dataset.page = page;
+  window.scrollTo(0, 0);
+  main.innerHTML =
+    '<div class="skeleton" style="height:210px"></div><div class="rowskel"><div class="skeleton"></div><div class="skeleton"></div></div>';
+  try {
+    const data = await api('config');
+    if (ticket !== generation) return;
+    config = data;
+    if (page === 'settings') settings();
+    else if (page === 'library') library();
+    else {
+      await restore(ticket);
+      if (ticket === generation) estimate();
+    }
+  } catch (e) {
+    if (ticket !== generation) return;
+    main.innerHTML = `<section class="card">${empty('circle-alert', 'Unable to open the workspace', e.message, btn('reload', 'Retry', 'refresh-cw') + (e.status === 409 ? btn('recover', 'Review draft', 'eye') : ''))}</section>`;
+  }
+}
+function estimate() {
+  main.innerHTML = `<section class="hero">
+  <div class="hero-top"><div><p class="eyebrow">${ic('layers')} PWD E/M SCHEDULE</p><h1>Cost estimator</h1></div>
+  <label class="edition-box">${ic('book-open')}<select id="edition" aria-label="Schedule edition">${editionOptions(edition)}</select></label></div>
+  <form id="finder" role="search"><div class="lookup">${ic('search')}<input id="query" maxlength="240" type="text" autocomplete="off" aria-label="Search items by name, code or specification" placeholder="Search by item name, PWD code or specification" value="${esc(query)}" aria-controls="matches">
+  <button id="erase" type="button" class="icon" aria-label="Clear search" ${query ? '' : 'hidden'}>${ic('x')}</button></div>
+  <button id="search-submit" class="primary" type="submit" aria-label="Search">Search ${ic('arrow-right')}</button></form>
+  <div class="examples"><span>Quick search</span>${['Fan point', 'LED light', 'Cable', 'Circuit breaker'].map((t) => btn('example', t, '', 'compact')).join('')}</div>
+  </section>
+  <section class="card results" id="matches" hidden></section>
+  <section class="region-grid" aria-label="Grand totals by region">${sizes.map((z, i) => `<article class="region region-${i}"><div><span>${ic('map-pin')}${z}</span><small>BDT</small></div><strong data-total="${i}">0.00</strong></article>`).join('')}</section>
+  <section class="card bill"><div class="bill-head"><h2>${ic('clipboard-list')}Bill of quantities <span id="item-count"></span></h2><div class="actions">${btn('ask-clear', 'Clear', 'trash-2', '', 'disabled')}${btn('export', 'Download Excel', 'download', 'primary', 'disabled')}</div></div>
+  <div id="errors" role="alert" hidden></div><div id="bill-table"></div><div id="line-end" aria-live="polite"></div></section>`;
+  $('#edition').onchange = (e) => {
+    const next = e.target.value;
+    e.target.value = edition;
+    const change = () => {
+      edition = next;
+      lines.clear();
+      remember();
+      route();
+    };
+    if (!lines.size) {
+      change();
+      return;
+    }
+    modal(
+      'Start a new schedule?',
+      `<p>Changing the schedule clears the current items. Download Excel first if you want to keep a copy.</p>`,
+      btn('close', 'Keep estimate') + btn('change-edition', 'Change schedule', 'check', 'primary'),
+    );
+    $('[data-act=change-edition]').onclick = change;
+  };
+  searchFeed = searchController();
+  renderLines();
+}
+function searchController() {
+  const input = $('#query'),
+    panel = $('#matches'),
+    records = new Map();
+  let seq = 0,
+    timer,
+    controller,
+    cursor = 0,
+    loading = false,
+    done = false,
+    total = 0,
+    observer,
+    submitted = false;
+  const smallScreen = matchMedia('(max-width:600px)');
+  const fitPlaceholder = () =>
+    (input.placeholder = smallScreen.matches
+      ? 'Item or PWD code'
+      : 'Search by item name, PWD code or specification');
+  fitPlaceholder();
+  smallScreen.addEventListener('change', fitPlaceholder);
+  function stop() {
+    ++seq;
+    clearTimeout(timer);
+    controller?.abort();
+    observer?.disconnect();
+    loading = false;
+  }
+  function frame() {
+    panel.hidden = false;
+    panel.innerHTML = `<div class="result-heading"><h2>Matching items <small id="result-count" aria-live="polite"></small></h2><div class="result-tools">
+    ${config.keys ? btn('pdf', 'Search PDFs', 'sparkles', 'compact', 'title="Look up this item in the PWD schedule using Gemini"') : ''}
+    ${btn('dismiss', '', 'x', 'icon', 'aria-label="Close search results"')}</div></div>
+    <div class="hits"><div class="result-data"></div><div class="more" aria-live="polite"></div></div>`;
+    observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && !done && !loading) load();
+      },
+      { root: $('.hits', panel), rootMargin: '120px' },
+    );
+  }
+  function action(r) {
+    const added = lines.has(r.id),
+      pending = r.state === 'pending';
+    return btn(
+      added ? 'jump' : pending ? 'review' : 'add',
+      added ? 'Added' : pending ? 'Verify' : 'Add',
+      added ? 'check' : pending ? 'eye' : 'plus',
+      'compact ' + (added ? 'added' : pending ? 'review' : 'primary'),
+      'data-id="' + r.id + '"',
+    );
+  }
+  function row(r) {
+    const cells = [
+      [
+        'Item',
+        itemLabel(r, 'detail') + (r.context ? `<small class="summary-scope">${esc(r.context)}</small>` : ''),
+      ],
+      ['Unit', esc(r.unit)],
+      ...sizes.map((z, i) => [z, money(r.rates[i])]),
+      ['Action', action(r)],
+    ];
+    return `<tr data-result="${r.id}">${cells.map(([label, value]) => `<td data-label="${label}">${value}</td>`).join('')}</tr>`;
+  }
+  function show(res, online = false) {
+    const target = $('.result-data', panel),
+      more = $('.more', panel);
+    const initial = !cursor;
+    total = res.total;
+    done = res.next === null;
+    cursor = res.next;
+    $('#result-count').textContent = `${count(total)} ${online ? 'from PWD' : 'in library'}`;
+    if (!total) {
+      target.innerHTML = empty(
+        'file-search',
+        online ? 'No exact PDF entry found' : 'No matching library item',
+        online
+          ? 'Try a PWD code or a more specific model and unit.'
+          : config.keys
+            ? 'Search the PWD PDFs with Gemini or try fewer keywords.'
+            : 'Try a different item or configure a Gemini key in Settings.',
+        config.keys
+          ? btn('pdf', online ? 'Try PDF search again' : 'Search PDFs', 'sparkles', 'compact')
+          : '<a href="#settings">Settings</a>',
+      );
+      more.innerHTML = '';
+      return;
+    }
+    if (initial)
+      target.innerHTML = `<table class="find-table"><thead><tr>${['Item & specification', 'Unit', ...sizes, 'Action'].map((t) => `<th>${t}</th>`).join('')}</tr></thead><tbody></tbody></table>`;
+    const rows = [];
+    for (const r of res.items)
+      if (!records.has(r.id)) {
+        records.set(r.id, r);
+        rows.push(row(r));
+      }
+    $('tbody', panel).insertAdjacentHTML('beforeend', rows.join(''));
+    more.textContent = done ? 'All matches shown' : '';
+    if (!done) observer.observe(more);
+  }
+  function skeleton() {
+    return `<div class="rowskel">${'<div class="skeleton"></div>'.repeat(3)}</div>`;
+  }
+  async function load(pdf = false) {
+    if (loading || (!pdf && done)) return;
+    const expand = total > 0;
+    if (pdf) {
+      stop();
+      cursor = 0;
+      records.clear();
+      frame();
+    }
+    const id = seq;
+    loading = true;
+    controller = new AbortController();
+    observer.disconnect();
+    const data = $('.result-data', panel),
+      more = $('.more', panel);
+    const pdfBtn = $('[data-act=pdf]', panel);
+    if (pdfBtn) pdfBtn.disabled = true;
+    if (!cursor)
+      data.innerHTML = pdf
+        ? `<div class="reading">${ic('loader-circle', 'spin')} Checking the official PWD schedule with Gemini…</div>` +
+          skeleton()
+        : skeleton();
+    else more.innerHTML = ic('loader-circle', 'spin') + ' Loading matches…';
+    try {
+      const result = await api(
+        pdf ? 'search/pdf' : 'search?' + new URLSearchParams({ q: query, edition, cursor }),
+        pdf ? { q: query, edition, expand } : undefined,
+        undefined,
+        controller.signal,
+      );
+      if (id !== seq) return;
+      show(result, pdf);
+      if (!pdf && !result.total && submitted && config.keys) {
+        loading = false;
+        submitted = false;
+        return load(true);
+      }
+    } catch (e) {
+      if (id !== seq || e.name === 'AbortError') return;
+      if (!cursor) data.innerHTML = '';
+      more.innerHTML = `<span>${esc(e.message)}</span> <button type="button" class="compact">Retry</button>`;
+      $('button', more).onclick = () => {
+        done = false;
+        load(pdf);
+      };
+    } finally {
+      if (id === seq) {
+        loading = false;
+        if (pdfBtn) pdfBtn.disabled = false;
+      }
+    }
+  }
+  function reset(value, submit = false, delay = 0) {
+    stop();
+    input.value = value;
+    query = value.trim();
+    submitted = submit;
+    records.clear();
+    total = cursor = 0;
+    done = false;
+    $('#erase').hidden = !value;
+    if (!query) {
+      panel.hidden = true;
+      panel.replaceChildren();
+      return;
+    }
+    frame();
+    $('.result-data', panel).innerHTML = skeleton();
+    timer = setTimeout(() => load(), delay);
+  }
+  function replace(r) {
+    const current = `[data-result="${r.id}"]`;
+    if (records.has(r.id)) {
+      records.set(r.id, r);
+      const tr = $(current, panel);
+      if (tr) tr.outerHTML = row(r);
+    }
+  }
+  input.oninput = () => reset(input.value, false, 240);
+  $('#finder').onsubmit = (e) => {
+    e.preventDefault();
+    if (input.value.trim()) reset(input.value, true);
+    else input.focus();
+  };
+  $('#erase').onclick = () => {
+    reset('');
+    input.focus();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === 'Escape') reset('');
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      $('tbody tr button.compact', panel)?.focus();
+    }
+  };
+  panel.onkeydown = (e) => {
+    if (e.key === 'Escape') {
+      reset('');
+      input.focus();
+      return;
+    }
+    if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    const a = $$('tbody tr button.compact', panel),
+      i = a.indexOf(e.target);
+    if (i >= 0) {
+      e.preventDefault();
+      (a[i + (e.key === 'ArrowDown' ? 1 : -1)] || input).focus();
+    }
+  };
+  if (query) reset(query);
+  return {
+    reset,
+    replace,
+    records,
+    destroy: () => {
+      stop();
+      smallScreen.removeEventListener('change', fitPlaceholder);
+    },
+    pdf: () => load(true),
+  };
+}
+function detail(r) {
+  if (!r) return;
+  const pending = r.state === 'pending',
+    added = lines.has(r.id);
   selectedRate = r;
   modal(
-    'Confirm unit rates',
-    `<div class="rq"><small>BOQ row ${selectedRow.row}</small><h3>${esc(selectedRow.description || selectedRow.code)}</h3></div>${rateInfo(r)}
- <label class="check"><input type="checkbox" id="check-rate">I checked the source, specification, unit and all four prices.</label>
- <label class="check"><input type="checkbox" id="duplicates" checked>Apply to identical rows in this workbook</label>
- <label class="check"><input type="checkbox" id="remember" ${selectedRow.code || selectedRow.description.length >= 14 ? 'checked' : ''}>Remember this exact match for future estimates</label>`,
-    btn('back-item', 'Back', 'arrow-left') + btn('choose', 'Approve rate', 'check', 'primary'),
+    pending ? 'Verify PWD suggestion' : 'Schedule entry',
+    rateInfo(r) +
+      (pending
+        ? '<div class="alert">Check the code, unit and all four prices on the linked PDF page before approval.</div>'
+        : ''),
+    btn('close', 'Close') +
+      (added
+        ? ''
+        : btn(
+            pending ? 'verify-add' : 'detail-add',
+            pending ? 'Review and edit' : 'Add to estimate',
+            pending ? 'pencil' : 'plus',
+            'primary',
+          )),
   );
 }
-async function approve(clear = false) {
-  if (!clear && !$('#check-rate').checked)
-    return toast('Please verify the source and confirm the rates first.', true);
-  job = await api(
-    'choose',
-    clear
-      ? { id: selectedRow.id, clear: true }
-      : {
-          id: selectedRow.id,
-          rate_id: selectedRate.id,
-          updated: selectedRate.updated,
-          remember: $('#remember').checked,
-          duplicates: $('#duplicates').checked,
-        },
+function addLine(r) {
+  if (!r || r.state === 'pending') return;
+  if (lines.has(r.id)) return jump(r.id);
+  if (lines.size >= maxRows)
+    return toast('This estimate has reached 3,000 items. Download it and start another.', true);
+  lines.set(r.id, { r, qty: '1' });
+  remember();
+  searchFeed?.replace(r);
+  if (lines.size === 1) renderLines();
+  else {
+    if (shown === lines.size - 1) appendLines();
+    totals();
+  }
+  toast('Added ' + r.code + ' to the estimate.');
+  if (shown === lines.size) jump(r.id);
+}
+function jump(id) {
+  if (!lines.has(id)) return;
+  const index = Array.from(lines.keys()).indexOf(id);
+  if (index >= shown) appendLines(index - shown + 1);
+  const input = $(`[data-qty="${id}"]`);
+  input.scrollIntoView({ block: 'nearest' });
+  input.focus({ preventScroll: true });
+  input.select();
+}
+function lineHTML({ r, qty }) {
+  let fields = [
+    ['Item', itemLabel(r, 'line-detail')],
+    ['Unit', esc(r.unit)],
+    [
+      'Quantity',
+      `<input type="text" aria-invalid="${!valid(qty)}" value="${esc(qty)}" inputmode="decimal" maxlength="15" aria-label="Quantity for ${esc(r.code)}" data-qty="${r.id}" autocomplete="off">`,
+    ],
+  ];
+  sizes.forEach((z, j) =>
+    fields.push(
+      [z + ' rate', money(r.rates[j])],
+      [z + ' amount', valid(qty) ? cash(amount(r.rates[j], qty)) : '—', 'amt'],
+    ),
   );
-  closeDialog();
-  renderStatus();
-  const index = feed.records.size;
-  if (!job.counts.review || clear) {
-    report();
-    toast(clear ? 'Match cleared.' : 'Rate approved.');
+  fields.push([
+    'Action',
+    btn('remove', '', 'trash-2', 'icon remove', `data-id="${r.id}" aria-label="Remove ${esc(r.code)}"`),
+  ]);
+  return `<tr data-line="${r.id}">${fields.map(([label, val, cls]) => `<td data-label="${label}" class="${cls || ''}">${val}</td>`).join('')}</tr>`;
+}
+function renderLines() {
+  lineObserver?.disconnect();
+  shown = 0;
+  const area = $('#bill-table');
+  if (!lines.size) {
+    area.innerHTML = `<div class="blank"><img width="116" height="90" src="/static/estimate.svg" alt=""><h3>Your estimate is empty</h3><p>Search for an item above and click <b>+ Add</b> to start pricing.</p></div>`;
+    $('#line-end').textContent = '';
+    totals();
     return;
   }
-  feed.reset();
-  if (index > 30) $('#status').scrollIntoView({ block: 'center' });
-  toast(clear ? 'Match cleared.' : 'Rate approved.');
+  area.innerHTML = `<table class="bill-grid"><thead><tr><th rowspan="2">Item &amp; code</th><th rowspan="2">Unit</th><th rowspan="2">Qty</th>${sizes.map((z, i) => `<th class="region-${i}" colspan="2">${z}</th>`).join('')}<th rowspan="2" aria-label="Remove">${ic('trash-2')}</th></tr>
+    <tr>${'<th>Rate</th><th>Amount</th>'.repeat(4)}</tr></thead><tbody></tbody></table>`;
+  lineObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries[0].isIntersecting && shown < lines.size) appendLines();
+    },
+    { rootMargin: '180px' },
+  );
+  appendLines();
+  totals();
 }
-async function clear() {
-  mappingRequest++;
-  selectedRow = selectedRate = null;
-  await api('job', null, 'DELETE');
-  closeDialog();
-  activeFile = '';
-  sheets = [];
-  job = null;
+function appendLines(n = 35) {
+  lineObserver?.disconnect();
+  const next = Array.from(lines.values()).slice(shown, shown + n);
+  $('#bill-table tbody').insertAdjacentHTML('beforeend', next.map(lineHTML).join(''));
+  shown += next.length;
+  const end = $('#line-end');
+  end.textContent =
+    shown === lines.size
+      ? 'All ' + count(shown) + (shown === 1 ? ' item' : ' items') + ' shown'
+      : 'Loading items…';
+  if (shown < lines.size) lineObserver.observe(end);
+}
+function totals() {
+  const sums = [0n, 0n, 0n, 0n];
+  let bad = 0;
+  for (const { r, qty } of lines.values()) {
+    if (!valid(qty)) {
+      bad++;
+      continue;
+    }
+    r.rates.forEach((v, i) => {
+      sums[i] += amount(v, qty);
+    });
+  }
+  $$('[data-total]').forEach((el, i) => {
+    const next = bad ? '—' : cash(sums[i]);
+    el.classList.toggle('long', next.length > 13);
+    if (next !== el.textContent) {
+      el.textContent = next;
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        el.animate(
+          [
+            { opacity: 0.5, transform: 'translateY(2px)' },
+            { opacity: 1, transform: 'none' },
+          ],
+          { duration: 165 },
+        );
+    }
+  });
+  $('#item-count').textContent = count(lines.size) + (lines.size === 1 ? ' item' : ' items');
+  $('[data-act=export]').disabled = !!bad || !lines.size;
+  $('[data-act=ask-clear]').disabled = !lines.size;
+  const errors = $('#errors');
+  errors.hidden = !bad;
+  if (bad)
+    errors.textContent =
+      'Enter a positive quantity for each item. Use up to eight digits and six decimal places.';
+}
+main.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el.dataset.qty) return;
+  const line = lines.get(+el.dataset.qty);
+  line.qty = el.value.trim();
+  const ok = valid(line.qty);
+  el.setAttribute('aria-invalid', String(!ok));
+  $$('.amt', el.closest('tr')).forEach(
+    (cell, i) => (cell.textContent = ok ? cash(amount(line.r.rates[i], line.qty)) : '—'),
+  );
+  totals();
+  remember();
+});
+main.addEventListener('focusin', (e) => {
+  if (e.target.dataset.qty) e.target.select();
+});
+async function exportFile() {
+  const data = payload();
+  try {
+    const file = await api('estimate/export', data);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = 'RateDesk_Estimate.xlsx';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  } catch (e) {
+    if (e.status !== 409) throw e;
+    modal(
+      'Review changed prices',
+      `<p>${esc(e.message)}</p>`,
+      btn('close', 'Cancel') + btn('recover', 'Refresh rates', 'refresh-cw', 'primary'),
+    );
+  }
+}
+async function recover() {
+  const stored = restored ? payload() : JSON.parse(sessionStorage.getItem(draftKey));
+  const check = await api('estimate', {
+    ...stored,
+    items: stored.items.map((i) => ({ ...i, qty: '1' })),
+    recover: true,
+  });
+  const missing = check.missing.length;
+  if (
+    missing &&
+    !confirm(
+      `${missing} item(s) are unavailable. Remove them from this draft and refresh the remaining rates?`,
+    )
+  )
+    return;
+  const map = new Map(stored.items.map((x) => [x.id, x.qty]));
+  lines.clear();
+  edition = stored.edition;
+  check.items.forEach(({ rate: r }) => lines.set(r.id, { r, qty: map.get(r.id) }));
+  restored = true;
+  remember();
   await route();
+  toast('Rates refreshed. Check all four totals.');
 }
 const handlers = {
   help,
   close: closeDialog,
   reload: () => location.reload(),
-  template: () => download('template', 'RateDesk_Template'),
-  browse: () => $('#file').click(),
-  start,
-  clear,
+  recover,
+  example: (el) => {
+    searchFeed.reset(el.textContent);
+    $('#query').focus();
+  },
+  dismiss: () => searchFeed.reset(''),
+  pdf: () => searchFeed.pdf(),
+  detail: (el) => detail(searchFeed.records.get(+el.dataset.id)),
+  review: (el) => detail(searchFeed.records.get(+el.dataset.id)),
+  'line-detail': (el) => detail(lines.get(+el.dataset.id).r),
+  'verify-add': () => {
+    editorFromSearch = true;
+    rateForm(selectedRate);
+  },
+  'detail-add': () => {
+    closeDialog();
+    addLine(selectedRate);
+  },
+  add: (el) => addLine(searchFeed.records.get(+el.dataset.id)),
+  jump: (el) => jump(+el.dataset.id),
+  remove: (el) => {
+    const id = +el.dataset.id;
+    const r = lines.get(id).r;
+    lines.delete(id);
+    remember();
+    searchFeed.replace(r);
+    const oldShown = shown;
+    renderLines();
+    if (shown < oldShown - 1) appendLines(oldShown - shown - 1);
+  },
   'ask-clear': () =>
     modal(
-      'Clear this estimate?',
-      '<p>The workbook and results will be released from memory. Saved schedule rates will remain in the library.</p>',
+      'Clear estimate?',
+      '<p>This removes every item from this draft. Saved rates stay in your library.</p>',
       btn('close', 'Cancel') + btn('clear', 'Clear estimate', 'trash-2', 'danger'),
     ),
-  stop: async () => {
-    await api('stop', {});
-    toast('Stopping after the current request…');
-  },
-  export: () => download('export', 'RateDesk_BOQ'),
-  retry: async () => {
-    job = await api('retry', {});
-    await route();
-  },
-  force: async () => {
-    job = await api('retry', { id: selectedRow.id, section: $('#retry-section').value });
-    await route();
-  },
+  clear: resetDraft,
+  export: exportFile,
   probe: async () => {
     const el = $('#probe');
     el.innerHTML = '<p class="para">Testing a public PWD light fitting against four known rates…</p>';
@@ -772,8 +974,10 @@ const handlers = {
     }
   },
   'view-rate': (el) => viewRate(feed.records.get(+el.dataset.id)),
-  'view-item': (el) => inspectItem(feed.records.get(+el.dataset.id)),
-  'new-rate': () => rateForm({}),
+  'new-rate': () => {
+    editorFromSearch = false;
+    rateForm({});
+  },
   'edit-rate': () => rateForm(selectedRate),
   'save-rate': saveRate,
   'ask-delete': () =>
@@ -787,12 +991,6 @@ const handlers = {
     toast('Rate removed.');
     await route();
   },
-  'back-item': () => inspectItem(selectedRow),
-  'pick-search': pickSearch,
-  pick: (el) => confirmChoice(subfeed.records.get(+el.dataset.id)),
-  'confirm-rate': () => confirmChoice(selectedRow.candidate),
-  choose: () => approve(),
-  unselect: () => approve(true),
 };
 document.addEventListener('click', (e) => {
   const el = e.target.closest('button[data-act]');
@@ -801,6 +999,4 @@ document.addEventListener('click', (e) => {
   if (fn) task(el, () => fn(el));
 });
 window.addEventListener('hashchange', route);
-window.addEventListener('dragover', (e) => e.preventDefault());
-window.addEventListener('drop', (e) => e.preventDefault());
 route();

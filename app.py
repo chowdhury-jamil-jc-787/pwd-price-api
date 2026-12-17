@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 from flask import Flask, Response, abort, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
-from ratedesk import excel
+from ratedesk import excel, estimator
 from ratedesk.gemini import Gemini, LookupFailure
 from ratedesk.hosting import access_control, storage
 from ratedesk.jobs import Jobs
@@ -56,7 +56,9 @@ def create_app(path=None, ai=None, seed=None, *, hosted=False):
         return job
 
     def body():
-        if not request.is_json or (request.content_length or 0) > 256000:
+        if not request.is_json or (request.content_length or 0) > (
+            1024000 if request.path.startswith("/api/estimate") else 256000
+        ):
             abort(400)
         obj = request.get_json()
         if not isinstance(obj, dict):
@@ -135,7 +137,14 @@ def create_app(path=None, ai=None, seed=None, *, hosted=False):
             db.delete(key, body()["updated"])
             return jsonify(ok=True)
         if request.method == "PUT":
-            return jsonify(db.save(body(), key))
+            data = body()
+            query = data.get("remember_search")
+            remember = (
+                estimator.query_item(query)
+                if isinstance(query, str) and 0 < len(query) <= 240
+                else None
+            )
+            return jsonify(db.save(data, key, remember=remember))
         return jsonify(db.get(key) or abort(404, "Rate no longer exists."))
 
     @app.post("/api/inspect")
@@ -226,6 +235,7 @@ def create_app(path=None, ai=None, seed=None, *, hosted=False):
         with workbook_slots:
             return download(excel.export(rows, j.edition, j.zone), "RateDesk_BOQ")
 
+    estimator.install(app, db, ai, body, download, workbook_slots)
     return app
 
 

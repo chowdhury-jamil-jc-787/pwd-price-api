@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 790 260" fill="none">
+<defs>
+ <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" stroke="#98eee4" stroke-opacity=".13"/></pattern>
+ <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".48" stop-color="white"/></linearGradient>
+ <mask id="f"><path fill="url(#fade)" d="M0 0h790v260H0z"/></mask>
+ <g id="pylon" stroke-width="1.45" stroke-linejoin="round">
+ <path d="M-47 235L-14 110L-7 31L0 0L7 31L14 110L47 235H-47ZM-37 39L-7 23H7L37 39H-37ZM-48 68L-10 50H10L48 68H-48ZM-58 99L-12 81H12L58 99H-58Z"/>
+ <path d="M-8 39L10 68L-13 99L18 126L-25 152L33 182L-46 230M8 39L-10 68L13 99L-18 126L25 152L-33 182L46 230M-20 132H20M-31 176H31M-14 110H14M-7 23L7 39M7 23L-7 39"/>
+ <path d="M-36 39v9M36 39v9M-47 68v9M47 68v9M-57 99v9M57 99v9" stroke-width="3"/>
+ </g>
+ <pattern id="floor" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M1 0v12M0 1h12" stroke="#9fecde" stroke-opacity=".4"/></pattern>
+</defs>
+<g mask="url(#f)">
+<path d="M0 0h790v260H0z" fill="url(#grid)"/>
+<g stroke="#8bdacc" opacity=".65"><path d="M25 221H764M78 232H790M139 245H790M171 220v-65h41v65m6 0V94l56-20v146m-50-124 46-16m-22 7v132m28 0v-83h55v82m6 0V53l35-12 28 21v158m-28-179v178m-32-152 30-11M347 118v102m63 0V87h27v133m6-56h63v57m41 0v-90l39-22v111m7 0v-41h24v41m76 0V89l37-16 26 23v124M730 73v147m34 0v-66h26"/>
+<path fill="url(#floor)" d="M221 102v117h48V84zm117-34v151h59V65l-27-9zM702 101v119h48V98l-21-15z"/>
+<path d="M263 115V36h6v95m-56-88 49-21 89 21H213v-6h138m-89-15 3-16 6 16m54 21v35l-3 4 3 5 3-4M255 114l16-15m-12-11 11-12m-8-6 9-12" stroke-width="1.2"/></g>
+<g stroke="#b4fbe8" opacity=".92"><use href="#pylon" transform="translate(475 11) scale(.93)"/><use href="#pylon" transform="translate(663 82) scale(.59)"/><use href="#pylon" transform="translate(113 107) scale(.48)"/>
+<path d="M-10 80Q35 131 96 130Q269 162 442 55Q547 136 642 110Q724 157 813 32M-13 112Q61 158 91 144Q292 180 431 83Q528 157 635 127Q717 171 817 65M-13 127Q50 169 86 159Q269 199 422 111Q537 182 629 146Q733 198 829 77M130 130Q319 169 508 55Q588 125 684 110Q744 126 806 75M136 144Q329 181 519 83Q612 158 690 127Q764 146 810 90M140 159Q343 209 528 111Q606 177 697 146Q755 156 805 116"/>
+</g></g></svg>

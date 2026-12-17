@@ -1,6 +1,6 @@
 # Service and API reference
 
-Use [DEPLOY.md](DEPLOY.md) for Windows upload commands, Render field values, database migration and smoke tests.
+Use [DEPLOY.md](DEPLOY.md) for the in-place update and smoke tests.
 
 ## Scope and architecture
 
@@ -17,7 +17,27 @@ The hosted interface is meant for a trusted operator or small trusted team. All 
 3. Send this token as `X-RateDesk` with a fresh 32-character lowercase hexadecimal `X-Workspace` ID on every subsequent API request. Reuse that ID for the entire estimate. The existing web client manages both headers. A new worker requires a new token and upload. Do not disclose or log these headers.
 4. For uploads, send workbook bytes directly as `application/octet-stream`. For JSON operations, set `Content-Type: application/json`. For an executable example see [smoke_test.py](smoke_test.py).
 
-## Route inventory
+## Search estimator
+
+Use the existing authentication and workspace headers. Searches return items, total and next. A rate has code, description, context, unit, source URL, verification state, updated timestamp and a four-value rates array. Preserve the server's region order.
+
+| Method | Path | Request |
+| --- | --- | --- |
+| GET | `/api/search` | Query fields q, edition (default revised) and optional cursor. Up to 16 ranked matches. |
+| POST | `/api/search/pdf` | JSON q and edition. Checks saved matches first. Optional section and expand=true for a deliberate online request. A new suggestion is pending. |
+| PUT | `/api/rates/<id>` | Existing full verification form. Optional remember_search associates a keyed query fingerprint with the verified rate. |
+| POST | `/api/estimate` | JSON edition and items. Each item needs id and qty. Returns authoritative rates, line amounts and totals. With recover=true, missing IDs are listed separately. |
+| POST | `/api/estimate/export` | Same body with each item's updated version from the library. Returns a three-sheet Excel download. A stale, pending or deleted rate produces HTTP 409. |
+
+Example price request using one current catalog ID.
+
+```json
+{"edition":"revised","items":[{"id":1,"qty":"2.5"}]}
+```
+
+The estimator does not accept client-supplied prices or overwrite database rates. Export uses the existing authenticated request headers and returns a binary attachment. The new browser flow uses these search and estimate endpoints. Legacy endpoints below remain for existing API clients.
+
+## Original route inventory
 
 | Method | Path | Behavior |
 | --- | --- | --- |
@@ -44,14 +64,3 @@ The hosted interface is meant for a trusted operator or small trusted team. All 
 | GET | `/api/export` | Completed four-sheet Excel output |
 
 Hosted HTTP Basic adds an outer 401 response. Existing authorized application operations keep their formats and original request checks. API errors use a JSON object with an error field. The template and report endpoints are binary Excel downloads.
-
-## Verification included in this release
-
-- A clean Python 3.12 Linux installation passed dependency checks and Gunicorn boot with a non-default port.
-- The 15 original tests and four hosted deployment tests passed. They cover the original calculations, four-region order, duplicate handling, remembered matches, review, exports, cancellation, key handling, host validation and authentication.
-- Eight original workflow tests also passed against an isolated PostgreSQL 16 server. A SQLite transfer preserved 1,926 rates and a remembered match. A repeated transfer was refused.
-- With a fresh catalog and Gemini off, the ten-line electrical BOQ returned seven library matches and three review lines. A separate 15,000-line workbook of compatible pendant-light entries completed an all-region export. Observed Linux Gunicorn worker peak for that run was approximately 215 MiB. File content and concurrency affect memory. This is not a guarantee for every workbook.
-- Browser checks exercised login, pricing, the library, settings and Excel export at widths from 320 to 1360 pixels.
-- The checks ran locally with actual SQLite, PostgreSQL and Gunicorn. Automated AI tests used simulated Gemini responses. Render, Neon and a live Gemini key still require verification with your account settings. This package does not deploy any external service itself.
-
-Run the offline suite from the project root using `python -m unittest discover -s tests -v` after installing requirements. Run it in a local environment without Render's system variables. For hosted checks use [DEPLOY.md](DEPLOY.md).

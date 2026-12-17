@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="ratedesk" content="{{token}}" />
-    <title>RateDesk · BOQ pricing</title>
+    <title>RateDesk · Regional cost estimator</title>
     <link rel="icon" href="/static/logo.svg" />
-    <link rel="stylesheet" href="/static/style.css" />
-    <script type="module" src="/static/app.js"></script>
+    <link rel="stylesheet" href="/static/style.css?v=estimate2" />
+    <script type="module" src="/static/app.js?v=estimate2"></script>
   </head>
   <body>
     <header class="top">
@@ -17,13 +17,16 @@
         >
         <nav aria-label="Main navigation">
           <a href="#estimate" id="nav-estimate"
-            ><i data-icon="file-spreadsheet"></i><span id="nav-title">New estimate</span></a
+            ><i data-icon="file-spreadsheet"></i><span id="nav-title">Estimate</span></a
           >
           <a href="#library" id="nav-library"><i data-icon="library-big"></i>Rate library</a>
           <a href="#settings" id="nav-settings"><i data-icon="settings"></i>Settings</a>
         </nav>
         <div class="end">
-          <span class="pill soft" id="health"><span class="dot"></span>{{ ("PostgreSQL" if backend == "postgres" else "Temporary rates") if hosted else "Local workspace" }}</span>
+          <span class="pill soft" id="health"
+            ><span class="dot"></span>{{ ("PostgreSQL" if backend == "postgres" else "Temporary rates") if
+            hosted else "Local workspace" }}</span
+          >
           <button class="icon" type="button" data-act="help" aria-label="Help" title="Help">
             <i data-icon="circle-help"></i>
           </button>

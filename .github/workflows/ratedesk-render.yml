@@ -1,0 +1,35 @@
+name: Update existing RateDesk service
+'on':
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: ratedesk-render-master
+  cancel-in-progress: true
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request deployment from Render
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$HOOK" ]]; then
+            echo "::notice::No deploy hook configured. Use Manual Deploy in Render or add RENDER_DEPLOY_HOOK_URL as a repository Actions secret."
+            exit 0
+          fi
+          if [[ "$HOOK" != https://api.render.com/deploy/* ]]; then
+            echo "::error::Check the Render Deploy Hook value."
+            exit 1
+          fi
+          status=$(curl --silent --output /dev/null --max-time 45 --request POST --write-out '%{http_code}' "$HOOK")
+          if [[ "$status" != 2?? ]]; then
+            echo "::error::Render returned HTTP $status. Check the hook and the service."
+            exit 1
+          fi
+          echo "Render accepted the deploy request. Check the existing service's Events page for the build result."
